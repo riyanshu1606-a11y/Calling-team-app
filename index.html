@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#071525"><title>USDT Rewards</title>
+<style>
+:root{color-scheme:dark;--bg:#071525;--panel:#10283b;--green:#16a779;--muted:#a9bacb}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#071525,#0b2133 55%,#071525);color:#f5f8fb;font:16px system-ui,Arial,sans-serif}
+main{width:min(900px,92%);margin:auto;padding:24px 0 45px}header{display:flex;justify-content:space-between;align-items:center}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.08em}.logo{background:var(--green);padding:10px 14px;border-radius:13px;font-size:22px}
+.status,.tag{font-size:12px;color:#7ff0c3;border:1px solid #24694f;padding:7px 11px;border-radius:30px}
+.hero{text-align:center;padding:60px 0 35px;max-width:700px;margin:auto}h1{font-size:clamp(35px,7vw,58px);line-height:1.05;margin:0 0 16px}
+.muted{color:var(--muted);line-height:1.7}.consent,.card{background:var(--panel);border:1px solid #24445b;border-radius:18px;padding:19px;text-align:left;margin:22px 0}
+.consent p,.card p{color:#c4d1dc;font-size:14px;line-height:1.65;margin:8px 0 0}
+button,.btn{border:0;border-radius:999px;background:var(--green);color:white;padding:14px 25px;font-weight:800;cursor:pointer;text-decoration:none;display:inline-block}
+.secondary{background:transparent;border:1px solid #3b566b;margin-left:8px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.card{margin:0}.card h3{margin:9px 0 0}.download{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
+#statusMsg{display:none;background:#10283b;border:1px solid #2d5a4c;border-radius:14px;padding:15px;margin-top:16px;color:#d5e5ec;line-height:1.6}
+footer{text-align:center;color:#8499aa;font-size:12px;line-height:1.6;margin-top:28px}
+@media(max-width:600px){.grid{grid-template-columns:1fr}.hero{padding-top:42px}.secondary{margin:10px 0 0}.hero button{width:100%}}
+</style></head>
+<body><main>
+<header><div class="brand"><div class="logo">₮</div>USDT REWARDS</div><span class="status">APP INFORMATION</span></header>
+<section class="hero"><h1>Earn Digital Rewards</h1>
+<p class="muted">Explore information about a digital rewards app and review its download details before continuing.</p>
+<div class="consent"><strong>Before you continue</strong><p>By selecting “I Agree”, you confirm that you have read this notice. This page does not automatically access your camera, gallery, contacts, messages, or precise location. Optional device features are requested separately and explained before use.</p></div>
+<button id="agree">I Agree</button><button class="secondary" id="decline">Decline</button>
+<div id="statusMsg" role="status" aria-live="polite"></div></section>
+<section class="grid">
+<article class="card"><div>🛡️</div><h3>Clear permissions</h3><p>Optional permissions are requested only when needed and after an explanation.</p></article>
+<article class="card"><div>₮</div><h3>USDT information</h3><p>Understand networks, fees, risks and withdrawal conditions.</p></article>
+<article class="card"><div>📱</div><h3>App details</h3><p>Review the publisher and verify the download source before installing.</p></article>
+<article class="card"><div>🔎</div><h3>Do your own checks</h3><p>Digital assets involve risk. No earnings or returns are guaranteed.</p></article>
+</section>
+<section class="card download"><div><h3>USDT Rewards App</h3><p>Official app information and download destination</p></div><a class="btn" id="download" href="#" rel="noopener">Download App</a></section>
+<section class="card"><h3>How it works</h3><p>Read the app details, verify the publisher and destination URL, then decide whether to download. Check all fees, eligibility rules and withdrawal terms independently.</p></section>
+<footer>This is an informational landing page, not a wallet or investment service. Digital assets involve risk. Never share your seed phrase, private key, password or OTP.</footer>
+</main><script src="/app.js"></script></body></html>
