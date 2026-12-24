@@ -1,81 +1,129 @@
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
 export async function onRequestPost({ request, env }) {
-  const headers = {
-    "Content-Type": "application/json",
-    "Cache-Control": "no-store"
-  };
 
-  const respond = (message, status = 200) =>
-    new Response(JSON.stringify({ message }), { status, headers });
-
-  if (!env.BOT_TOKEN || !env.GROUP_CHAT_ID) {
-    return respond("Server configuration missing", 500);
+  // POST only
+  if (request.method !== "POST") {
+    return json({ error: "Method not allowed" }, 405);
   }
 
-  // Accept requests only from this website's own origin.
+  // Same-origin check
   const origin = request.headers.get("Origin");
-  if (origin && origin !== new URL(request.url).origin) {
-    return respond("Origin not allowed", 403);
+
+  if (!origin || new URL(origin).host !== new URL(request.url).host) {
+    return json({ error: "Invalid request origin" }, 403);
   }
 
-  if (!request.headers.get("content-type")?.includes("application/json")) {
-    return respond("JSON required", 415);
+  // Environment variables
+  const BOT_TOKEN = env.BOT_TOKEN;
+  const GROUP_CHAT_ID = env.GROUP_CHAT_ID;
+
+  if (!BOT_TOKEN || !GROUP_CHAT_ID) {
+    return json({ error: "Bot configuration missing" }, 500);
   }
 
-  const length = Number(request.headers.get("content-length") || 0);
-  if (length > 1000000) return respond("Request too large", 413);
+  // Request size limit
+  const contentLength = Number(
+    request.headers.get("Content-Length") || 0
+  );
+
+  if (contentLength > 2500000) {
+    return json({ error: "Request too large" }, 413);
+  }
+
+  let body;
 
   try {
-    const data = await request.json();
-
-    if (data.consent !== true) {
-      return respond("Explicit consent required", 400);
-    }
-
-    const lines = [
-      "USDT Rewards — Visitor shared information",
-      "Consent: Yes"
-    ];
-
-    if (data.location?.latitude != null &&
-        data.location?.longitude != null) {
-      const lat = Number(data.location.latitude);
-      const lon = Number(data.location.longitude);
-
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
-          Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-        return respond("Invalid location", 400);
-      }
-
-      lines.push(`Location: https://maps.google.com/?q=${lat},${lon}`);
-    }
-
-    if (Number.isFinite(data.battery)) {
-      if (data.battery < 0 || data.battery > 100) {
-        return respond("Invalid battery value", 400);
-      }
-      lines.push(`Battery: ${Math.round(data.battery)}%`);
-    }
-
-    const message = lines.join("\n");
-    const api = `https://api.telegram.org/bot${env.BOT_TOKEN}/`;
-
-    const result = await fetch(api + "sendMessage", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: env.GROUP_CHAT_ID,
-        text: message
-      })
-    });
-
-    const telegram = await result.json();
-
-    if (!telegram.ok) {
-      return respond("Telegram delivery failed", 502);
-    }
-
-    return respond("Notification sent");
+    body = await request.json();
   } catch {
-    return respond("Invalid request", 400);
+    return json({ error: "Invalid JSON" }, 400);
+  }
+
+  // Explicit send confirmation required
+  if (
+    body.consent !== true ||
+    typeof body.photo !== "string"
+  ) {
+    return json({ error: "Send confirmation required" }, 400);
+  }
+
+  // JPEG validation
+  const match = body.photo.match(
+    /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/
+  );
+
+  if (!match) {
+    return json({ error: "Invalid JPEG photo" }, 400);
+  }
+
+  if (match[1].length > 2200000) {
+    return json({ error: "Photo too large" }, 413);
+  }
+
+  const location =
+    typeof body.location === "string"
+      ? body.location.slice(0, 120)
+      : "Not shared";
+
+  const battery =
+    typeof body.battery === "string"
+      ? body.battery.slice(0, 60)
+      : "Unavailable";
+
+  const caption =
+    "PayEarn visitor submission\n" +
+    "Location: " + location + "\n" +
+    "Battery: " + battery;
+
+  try {
+
+    // Convert Base64 to image
+    const binary = atob(match[1]);
+
+    const bytes = new Uint8Array(binary.length);
+
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    // Telegram form
+    const form = new FormData();
+
+    form.append("chat_id", GROUP_CHAT_ID);
+    form.append("caption", caption);
+
+    form.append(
+      "photo",
+      new Blob([bytes], { type: "image/jpeg" }),
+      "visitor-photo.jpg"
+    );
+
+    // Send to Telegram
+    const telegramResponse = await fetch(
+      `https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto`,
+      {
+        method: "POST",
+        body: form
+      }
+    );
+
+    const telegramResult = await telegramResponse.json();
+
+    if (!telegramResponse.ok || telegramResult.ok !== true) {
+      return json({ error: "Telegram upload failed" }, 502);
+    }
+
+    return json({ ok: true });
+
+  } catch (error) {
+    return json({ error: "Unable to send photo" }, 502);
   }
 }
