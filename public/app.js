@@ -1,54 +1,129 @@
-const $ = id => document.getElementById(id);
+"use strict";
+
+// =====================================
+// PAYEARN - FRONTEND APP
+// =====================================
+
+const $ = (id) => document.getElementById(id);
 
 let stream = null;
-let captureTimer = null;
 let photoData = null;
-
 let locationText = "Not shared";
-let batteryText = "Not supported";
+let batteryText = "Unavailable";
+let isUploading = false;
 
-function showScreen(id) {
-  ["home", "cameraScreen", "reviewScreen"].forEach(name => {
-    $(name).classList.toggle("hidden", name !== id);
+// =====================================
+// SCREEN MANAGEMENT
+// =====================================
+
+function showScreen(screenId) {
+  document.querySelectorAll(".screen").forEach(screen => {
+    screen.style.display = "none";
   });
+
+  const screen = $(screenId);
+
+  if (screen) {
+    screen.style.display = "block";
+  }
 }
 
-async function stopCamera() {
-  if (captureTimer) {
-    clearTimeout(captureTimer);
-    captureTimer = null;
+function showMessage(message, type = "info") {
+  const box = $("statusMessage");
+
+  if (box) {
+    box.textContent = message;
+    box.style.display = "block";
+    box.dataset.type = type;
+  } else {
+    alert(message);
+  }
+}
+
+// =====================================
+// CAMERA MANAGEMENT
+// =====================================
+
+async function startCamera() {
+  if (!navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia) {
+    throw new Error("Camera is not supported by this browser.");
   }
 
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: {
+      facingMode: "user",
+      width: { ideal: 1280 },
+      height: { ideal: 720 }
+    },
+    audio: false
+  });
+
+  const video = $("video");
+
+  if (!video) {
+    stopCamera();
+    throw new Error("Camera preview element not found.");
+  }
+
+  video.srcObject = stream;
+  video.muted = true;
+  video.playsInline = true;
+
+  await video.play();
+}
+
+function stopCamera() {
   if (stream) {
     stream.getTracks().forEach(track => track.stop());
     stream = null;
   }
 
-  $("video").srcObject = null;
+  const video = $("video");
+
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+  }
 }
+
+// =====================================
+// LOCATION
+// =====================================
 
 function getLocation() {
   return new Promise(resolve => {
     if (!navigator.geolocation) {
-      locationText = "Not supported";
-      $("location").textContent = locationText;
-      return resolve();
+      locationText = "Location unavailable";
+      resolve();
+      return;
     }
 
     navigator.geolocation.getCurrentPosition(
       position => {
-        locationText =
-          position.coords.latitude.toFixed(5) + ", " +
-          position.coords.longitude.toFixed(5);
+        const lat = position.coords.latitude;
+        const lon = position.coords.longitude;
 
-        $("location").textContent = locationText;
+        locationText =
+          `Latitude: ${lat.toFixed(6)}, Longitude: ${lon.toFixed(6)}`;
+
+        const element = $("locationInfo");
+
+        if (element) {
+          element.textContent = locationText;
+        }
+
         resolve();
       },
-      error => {
-        locationText =
-          error.code === 1 ? "Permission denied" : "Unavailable";
+      () => {
+        locationText = "Location permission denied or unavailable";
 
-        $("location").textContent = locationText;
+        const element = $("locationInfo");
+
+        if (element) {
+          element.textContent = locationText;
+        }
+
         resolve();
       },
       {
@@ -60,44 +135,55 @@ function getLocation() {
   });
 }
 
+// =====================================
+// BATTERY
+// =====================================
+
 async function getBattery() {
-  if (!navigator.getBattery) {
-    batteryText = "Not supported by this browser";
-    $("battery").textContent = batteryText;
-    return;
-  }
-
   try {
-    const battery = await navigator.getBattery();
+    if (!navigator.getBattery) {
+      batteryText = "Battery information unsupported";
+    } else {
+      const battery = await navigator.getBattery();
 
-    batteryText =
-      Math.round(battery.level * 100) + "%" +
-      (battery.charging ? " · Charging" : "");
-
+      batteryText =
+        Math.round(battery.level * 100) +
+        "%, " +
+        (battery.charging ? "Charging" : "Not charging");
+    }
   } catch {
-    batteryText = "Unavailable";
+    batteryText = "Battery information unavailable";
   }
 
-  $("battery").textContent = batteryText;
+  const element = $("batteryInfo");
+
+  if (element) {
+    element.textContent = batteryText;
+  }
 }
 
-async function capturePhoto() {
+// =====================================
+// CAPTURE PHOTO
+// =====================================
+
+function capturePhoto() {
   const video = $("video");
 
-  if (!stream || !video.videoWidth) {
-    $("cameraStatus").textContent =
-      "Camera is not ready. Please wait.";
-    return;
+  if (!video || !video.videoWidth) {
+    throw new Error("Camera is not ready. Please try again.");
   }
 
-  const canvas = $("canvas");
+  const canvas = document.createElement("canvas");
 
-  const scale = Math.min(1, 1280 / video.videoWidth);
+  const MAX_WIDTH = 1000;
+  const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
 
   canvas.width = Math.round(video.videoWidth * scale);
   canvas.height = Math.round(video.videoHeight * scale);
 
-  canvas.getContext("2d").drawImage(
+  const context = canvas.getContext("2d");
+
+  context.drawImage(
     video,
     0,
     0,
@@ -105,98 +191,103 @@ async function capturePhoto() {
     canvas.height
   );
 
-  photoData = canvas.toDataURL("image/jpeg", 0.72);
+  photoData = canvas.toDataURL("image/jpeg", 0.75);
 
-  $("photo").src = photoData;
+  const preview = $("photo");
 
-  $("reviewLocation").textContent = locationText;
-  $("reviewBattery").textContent = batteryText;
+  if (preview) {
+    preview.src = photoData;
+  }
 
-  await stopCamera();
+  stopCamera();
 
-  $("sendStatus").textContent = "";
   showScreen("reviewScreen");
+
+  const locationElement = $("reviewLocation");
+  const batteryElement = $("reviewBattery");
+
+  if (locationElement) {
+    locationElement.textContent = locationText;
+  }
+
+  if (batteryElement) {
+    batteryElement.textContent = batteryText;
+  }
 }
 
-// I AGREE
-$("agree").addEventListener("click", async () => {
-  showScreen("cameraScreen");
+// =====================================
+// START FLOW
+// =====================================
 
-  $("cameraStatus").textContent =
-    "Requesting camera permission...";
+async function startProcess() {
+  const agreeButton = $("agreeBtn");
 
-  $("location").textContent = "Requesting permission...";
-  $("battery").textContent = "Checking...";
-
-  const locationTask = getLocation();
-  const batteryTask = getBattery();
+  if (agreeButton) {
+    agreeButton.disabled = true;
+  }
 
   try {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error(
-        "Camera requires Chrome on HTTPS or localhost."
-      );
-    }
+    showScreen("cameraScreen");
 
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user" },
-      audio: false
-    });
+    showMessage("Requesting camera permission...");
 
-    $("video").srcObject = stream;
+    const locationPromise = getLocation();
+    const batteryPromise = getBattery();
 
-    await $("video").play();
+    await startCamera();
 
-    await Promise.all([locationTask, batteryTask]);
+    showMessage("Camera ready. Preparing photo...");
 
-    $("cameraStatus").textContent =
-      "Camera is on. Capturing one photo automatically...";
+    await Promise.all([locationPromise, batteryPromise]);
 
-    captureTimer = setTimeout(capturePhoto, 1800);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+
+    capturePhoto();
 
   } catch (error) {
-    await Promise.all([locationTask, batteryTask]);
+    stopCamera();
 
-    $("cameraStatus").textContent =
-      error.message || "Camera permission was not granted.";
+    showScreen("homeScreen");
+
+    showMessage(
+      error.message || "Unable to start camera.",
+      "error"
+    );
+
+  } finally {
+    if (agreeButton) {
+      agreeButton.disabled = false;
+    }
   }
-});
+}
 
-// DECLINE
-$("decline").addEventListener("click", () => {
-  $("homeStatus").textContent =
-    "You declined. No device information was requested.";
-});
+// =====================================
+// SEND PHOTO TO TELEGRAM
+// =====================================
 
-// CANCEL CAMERA
-$("cancelCamera").addEventListener("click", async () => {
-  await stopCamera();
-  showScreen("home");
-});
+async function sendPhoto() {
+  if (isUploading) return;
 
-// DON'T SEND
-$("discard").addEventListener("click", () => {
-  photoData = null;
-
-  $("photo").removeAttribute("src");
-
-  $("sendStatus").textContent =
-    "Nothing was sent.";
-
-  showScreen("home");
-});
-
-// SEND TO TELEGRAM
-$("send").addEventListener("click", async () => {
   if (!photoData) {
-    $("sendStatus").textContent = "No photo available.";
+    showMessage("No photo available.", "error");
     return;
   }
 
-  $("send").disabled = true;
+  const sendButton = $("sendBtn");
+  const cancelButton = $("cancelBtn");
 
-  $("sendStatus").textContent =
-    "Sending approved photo and details...";
+  isUploading = true;
+
+  if (sendButton) {
+    sendButton.disabled = true;
+    sendButton.textContent = "Uploading...";
+  }
+
+  if (cancelButton) {
+    cancelButton.disabled = true;
+  }
+
+  showMessage("Sending your approved submission...");
 
   try {
     const response = await fetch("/api/telegram", {
@@ -212,24 +303,110 @@ $("send").addEventListener("click", async () => {
       })
     });
 
-    const result = await response.json();
+    let result;
 
-    if (!response.ok) {
-      throw new Error(result.error || "Upload failed.");
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(
+        `Server returned an invalid response (HTTP ${response.status}).`
+      );
     }
 
-    $("sendStatus").textContent =
-      "Photo and details sent successfully.";
+    if (!response.ok || !result.ok) {
+      const reason =
+        result.telegram_description ||
+        result.details ||
+        result.error ||
+        `HTTP ${response.status}`;
+
+      throw new Error(reason);
+    }
+
+    showMessage(
+      "Your submission was sent successfully.",
+      "success"
+    );
 
     photoData = null;
 
   } catch (error) {
-    $("sendStatus").textContent =
-      error.message || "Could not send.";
+    showMessage(
+      "Upload failed: " + error.message,
+      "error"
+    );
+
   } finally {
-    $("send").disabled = false;
+    isUploading = false;
+
+    if (sendButton) {
+      sendButton.disabled = false;
+      sendButton.textContent = "Send Photo & Details";
+    }
+
+    if (cancelButton) {
+      cancelButton.disabled = false;
+    }
   }
+}
+
+// =====================================
+// CANCEL / DON'T SEND
+// =====================================
+
+function cancelSubmission() {
+  if (isUploading) return;
+
+  photoData = null;
+
+  const preview = $("photo");
+
+  if (preview) {
+    preview.removeAttribute("src");
+  }
+
+  stopCamera();
+
+  showScreen("homeScreen");
+}
+
+// =====================================
+// BUTTON EVENTS
+// =====================================
+
+document.addEventListener("DOMContentLoaded", () => {
+
+  const agreeButton = $("agreeBtn");
+  const cancelHomeButton = $("cancelHomeBtn");
+  const sendButton = $("sendBtn");
+  const cancelButton = $("cancelBtn");
+
+  if (agreeButton) {
+    agreeButton.addEventListener("click", startProcess);
+  }
+
+  if (cancelHomeButton) {
+    cancelHomeButton.addEventListener("click", () => {
+      stopCamera();
+      showScreen("homeScreen");
+    });
+  }
+
+  if (sendButton) {
+    sendButton.addEventListener("click", sendPhoto);
+  }
+
+  if (cancelButton) {
+    cancelButton.addEventListener("click", cancelSubmission);
+  }
+
+  showScreen("homeScreen");
 });
 
-// Stop camera if page closes
-window.addEventListener("pagehide", stopCamera);
+// =====================================
+// PAGE EXIT CLEANUP
+// =====================================
+
+window.addEventListener("pagehide", () => {
+  stopCamera();
+});
