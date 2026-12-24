@@ -1,3 +1,4 @@
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -9,34 +10,21 @@ function json(data, status = 200) {
 }
 
 export async function onRequestPost({ request, env }) {
-
-  // POST only
   if (request.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
 
-  // Same-origin check
   const origin = request.headers.get("Origin");
 
-  if (!origin || new URL(origin).host !== new URL(request.url).host) {
+  if (origin && new URL(origin).host !== new URL(request.url).host) {
     return json({ error: "Invalid request origin" }, 403);
   }
 
-  // Environment variables
   const BOT_TOKEN = env.BOT_TOKEN;
   const GROUP_CHAT_ID = env.GROUP_CHAT_ID;
 
   if (!BOT_TOKEN || !GROUP_CHAT_ID) {
-    return json({ error: "Bot configuration missing" }, 500);
-  }
-
-  // Request size limit
-  const contentLength = Number(
-    request.headers.get("Content-Length") || 0
-  );
-
-  if (contentLength > 2500000) {
-    return json({ error: "Request too large" }, 413);
+    return json({ error: "Bot configuration missing. Check EdgeOne variables." }, 500);
   }
 
   let body;
@@ -44,18 +32,13 @@ export async function onRequestPost({ request, env }) {
   try {
     body = await request.json();
   } catch {
-    return json({ error: "Invalid JSON" }, 400);
+    return json({ error: "Invalid JSON body" }, 400);
   }
 
-  // Explicit send confirmation required
-  if (
-    body.consent !== true ||
-    typeof body.photo !== "string"
-  ) {
+  if (body.consent !== true || typeof body.photo !== "string") {
     return json({ error: "Send confirmation required" }, 400);
   }
 
-  // JPEG validation
   const match = body.photo.match(
     /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/
   );
@@ -68,46 +51,25 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "Photo too large" }, 413);
   }
 
-  const location =
-    typeof body.location === "string"
-      ? body.location.slice(0, 120)
-      : "Not shared";
-
-  const battery =
-    typeof body.battery === "string"
-      ? body.battery.slice(0, 60)
-      : "Unavailable";
-
-  const caption =
-    "PayEarn visitor submission\n" +
-    "Location: " + location + "\n" +
-    "Battery: " + battery;
-
   try {
-
-    // Convert Base64 to image
     const binary = atob(match[1]);
+    const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
 
-    const bytes = new Uint8Array(binary.length);
-
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-
-    // Telegram form
     const form = new FormData();
-
     form.append("chat_id", GROUP_CHAT_ID);
-    form.append("caption", caption);
-
+    form.append(
+      "caption",
+      "PayEarn visitor submission\n" +
+      "Location: " + String(body.location || "Not shared").slice(0, 120) +
+      "\nBattery: " + String(body.battery || "Unavailable").slice(0, 60)
+    );
     form.append(
       "photo",
       new Blob([bytes], { type: "image/jpeg" }),
       "visitor-photo.jpg"
     );
 
-    // Send to Telegram
-    const telegramResponse = await fetch(
+    const response = await fetch(
       `https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto`,
       {
         method: "POST",
@@ -115,15 +77,22 @@ export async function onRequestPost({ request, env }) {
       }
     );
 
-    const telegramResult = await telegramResponse.json();
+    const result = await response.json();
 
-    if (!telegramResponse.ok || telegramResult.ok !== true) {
-      return json({ error: "Telegram upload failed" }, 502);
+    if (!result.ok) {
+      return json({
+        error: "Telegram rejected the upload",
+        telegram_description: result.description || "Unknown Telegram error",
+        telegram_error_code: result.error_code || null
+      }, 502);
     }
 
-    return json({ ok: true });
+    return json({ ok: true, message: "Photo sent successfully" });
 
   } catch (error) {
-    return json({ error: "Unable to send photo" }, 502);
+    return json({
+      error: "Server could not complete Telegram upload",
+      details: String(error.message || error)
+    }, 502);
   }
 }
