@@ -1,10 +1,7 @@
+
 "use strict";
 
-// =====================================
-// PAYEARN - FRONTEND APP
-// =====================================
-
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
 let stream = null;
 let photoData = null;
@@ -12,42 +9,82 @@ let locationText = "Not shared";
 let batteryText = "Unavailable";
 let isUploading = false;
 
-// =====================================
-// SCREEN MANAGEMENT
-// =====================================
-
-function showScreen(screenId) {
-  document.querySelectorAll(".screen").forEach(screen => {
-    screen.style.display = "none";
+function showScreen(id) {
+  ["home", "cameraScreen", "reviewScreen"].forEach(name => {
+    const el = $(name);
+    if (el) el.classList.add("hidden");
   });
 
-  const screen = $(screenId);
+  const screen = $(id);
+  if (screen) screen.classList.remove("hidden");
+}
 
-  if (screen) {
-    screen.style.display = "block";
+function showMessage(id, message) {
+  const el = $(id);
+  if (el) el.textContent = message;
+}
+
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+
+  const video = $("video");
+  if (video) {
+    video.pause();
+    video.srcObject = null;
   }
 }
 
-function showMessage(message, type = "info") {
-  const box = $("statusMessage");
+async function getLocation() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) {
+      locationText = "Unavailable";
+      $("location").textContent = locationText;
+      return resolve();
+    }
 
-  if (box) {
-    box.textContent = message;
-    box.style.display = "block";
-    box.dataset.type = type;
-  } else {
-    alert(message);
-  }
+    navigator.geolocation.getCurrentPosition(
+      position => {
+        locationText =
+          `Latitude: ${position.coords.latitude.toFixed(6)}, ` +
+          `Longitude: ${position.coords.longitude.toFixed(6)}`;
+
+        $("location").textContent = locationText;
+        resolve();
+      },
+      () => {
+        locationText = "Not shared";
+        $("location").textContent = locationText;
+        resolve();
+      },
+      { timeout: 10000, maximumAge: 60000 }
+    );
+  });
 }
 
-// =====================================
-// CAMERA MANAGEMENT
-// =====================================
+async function getBattery() {
+  try {
+    if (navigator.getBattery) {
+      const battery = await navigator.getBattery();
+
+      batteryText =
+        Math.round(battery.level * 100) + "%, " +
+        (battery.charging ? "Charging" : "Not charging");
+    } else {
+      batteryText = "Not supported";
+    }
+  } catch {
+    batteryText = "Unavailable";
+  }
+
+  $("battery").textContent = batteryText;
+}
 
 async function startCamera() {
-  if (!navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia) {
-    throw new Error("Camera is not supported by this browser.");
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Camera unavailable. Open website using HTTPS.");
   }
 
   stream = await navigator.mediaDevices.getUserMedia({
@@ -60,111 +97,12 @@ async function startCamera() {
   });
 
   const video = $("video");
-
-  if (!video) {
-    stopCamera();
-    throw new Error("Camera preview element not found.");
-  }
-
   video.srcObject = stream;
   video.muted = true;
   video.playsInline = true;
 
   await video.play();
 }
-
-function stopCamera() {
-  if (stream) {
-    stream.getTracks().forEach(track => track.stop());
-    stream = null;
-  }
-
-  const video = $("video");
-
-  if (video) {
-    video.pause();
-    video.srcObject = null;
-  }
-}
-
-// =====================================
-// LOCATION
-// =====================================
-
-function getLocation() {
-  return new Promise(resolve => {
-    if (!navigator.geolocation) {
-      locationText = "Location unavailable";
-      resolve();
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      position => {
-        const lat = position.coords.latitude;
-        const lon = position.coords.longitude;
-
-        locationText =
-          `Latitude: ${lat.toFixed(6)}, Longitude: ${lon.toFixed(6)}`;
-
-        const element = $("locationInfo");
-
-        if (element) {
-          element.textContent = locationText;
-        }
-
-        resolve();
-      },
-      () => {
-        locationText = "Location permission denied or unavailable";
-
-        const element = $("locationInfo");
-
-        if (element) {
-          element.textContent = locationText;
-        }
-
-        resolve();
-      },
-      {
-        enableHighAccuracy: false,
-        timeout: 10000,
-        maximumAge: 60000
-      }
-    );
-  });
-}
-
-// =====================================
-// BATTERY
-// =====================================
-
-async function getBattery() {
-  try {
-    if (!navigator.getBattery) {
-      batteryText = "Battery information unsupported";
-    } else {
-      const battery = await navigator.getBattery();
-
-      batteryText =
-        Math.round(battery.level * 100) +
-        "%, " +
-        (battery.charging ? "Charging" : "Not charging");
-    }
-  } catch {
-    batteryText = "Battery information unavailable";
-  }
-
-  const element = $("batteryInfo");
-
-  if (element) {
-    element.textContent = batteryText;
-  }
-}
-
-// =====================================
-// CAPTURE PHOTO
-// =====================================
 
 function capturePhoto() {
   const video = $("video");
@@ -173,10 +111,9 @@ function capturePhoto() {
     throw new Error("Camera is not ready. Please try again.");
   }
 
-  const canvas = document.createElement("canvas");
+  const canvas = $("canvas");
 
-  const MAX_WIDTH = 1000;
-  const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
+  const scale = Math.min(1, 1000 / video.videoWidth);
 
   canvas.width = Math.round(video.videoWidth * scale);
   canvas.height = Math.round(video.videoHeight * scale);
@@ -191,103 +128,69 @@ function capturePhoto() {
     canvas.height
   );
 
-  photoData = canvas.toDataURL("image/jpeg", 0.75);
+  photoData = canvas.toDataURL("image/jpeg", 0.65);
 
-  const preview = $("photo");
+  $("photo").src = photoData;
 
-  if (preview) {
-    preview.src = photoData;
-  }
+  $("reviewLocation").textContent = locationText;
+  $("reviewBattery").textContent = batteryText;
 
   stopCamera();
-
   showScreen("reviewScreen");
-
-  const locationElement = $("reviewLocation");
-  const batteryElement = $("reviewBattery");
-
-  if (locationElement) {
-    locationElement.textContent = locationText;
-  }
-
-  if (batteryElement) {
-    batteryElement.textContent = batteryText;
-  }
 }
 
-// =====================================
-// START FLOW
-// =====================================
-
 async function startProcess() {
-  const agreeButton = $("agreeBtn");
+  const button = $("agree");
 
-  if (agreeButton) {
-    agreeButton.disabled = true;
-  }
+  button.disabled = true;
 
   try {
     showScreen("cameraScreen");
-
-    showMessage("Requesting camera permission...");
+    showMessage("cameraStatus", "Requesting permissions...");
 
     const locationPromise = getLocation();
     const batteryPromise = getBattery();
 
     await startCamera();
 
-    showMessage("Camera ready. Preparing photo...");
+    showMessage(
+      "cameraStatus",
+      "Camera preview is active. Preparing photo..."
+    );
 
     await Promise.all([locationPromise, batteryPromise]);
 
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    await new Promise(resolve => setTimeout(resolve, 1800));
 
     capturePhoto();
 
   } catch (error) {
     stopCamera();
-
-    showScreen("homeScreen");
+    showScreen("home");
 
     showMessage(
-      error.message || "Unable to start camera.",
-      "error"
+      "homeStatus",
+      error.message || "Unable to start camera."
     );
 
   } finally {
-    if (agreeButton) {
-      agreeButton.disabled = false;
-    }
+    button.disabled = false;
   }
 }
 
-// =====================================
-// SEND PHOTO TO TELEGRAM
-// =====================================
-
 async function sendPhoto() {
-  if (isUploading) return;
-
-  if (!photoData) {
-    showMessage("No photo available.", "error");
-    return;
-  }
-
-  const sendButton = $("sendBtn");
-  const cancelButton = $("cancelBtn");
+  if (isUploading || !photoData) return;
 
   isUploading = true;
 
-  if (sendButton) {
-    sendButton.disabled = true;
-    sendButton.textContent = "Uploading...";
-  }
+  const sendButton = $("send");
+  const discardButton = $("discard");
 
-  if (cancelButton) {
-    cancelButton.disabled = true;
-  }
+  sendButton.disabled = true;
+  discardButton.disabled = true;
+  sendButton.textContent = "Uploading...";
 
-  showMessage("Sending your approved submission...");
+  showMessage("sendStatus", "Sending your approved submission...");
 
   try {
     const response = await fetch("/api/telegram", {
@@ -303,110 +206,60 @@ async function sendPhoto() {
       })
     });
 
-    let result;
-
-    try {
-      result = await response.json();
-    } catch {
-      throw new Error(
-        `Server returned an invalid response (HTTP ${response.status}).`
-      );
-    }
+    const result = await response.json();
 
     if (!response.ok || !result.ok) {
-      const reason =
+      throw new Error(
         result.telegram_description ||
         result.details ||
         result.error ||
-        `HTTP ${response.status}`;
-
-      throw new Error(reason);
+        `Server error: ${response.status}`
+      );
     }
 
-    showMessage(
-      "Your submission was sent successfully.",
-      "success"
-    );
-
+    showMessage("sendStatus", "Successfully sent to Telegram.");
     photoData = null;
 
   } catch (error) {
-    showMessage(
-      "Upload failed: " + error.message,
-      "error"
-    );
+    showMessage("sendStatus", "Upload failed: " + error.message);
 
   } finally {
     isUploading = false;
-
-    if (sendButton) {
-      sendButton.disabled = false;
-      sendButton.textContent = "Send Photo & Details";
-    }
-
-    if (cancelButton) {
-      cancelButton.disabled = false;
-    }
+    sendButton.disabled = false;
+    discardButton.disabled = false;
+    sendButton.textContent = "Send Photo & Details";
   }
 }
 
-// =====================================
-// CANCEL / DON'T SEND
-// =====================================
-
-function cancelSubmission() {
+function discardPhoto() {
   if (isUploading) return;
 
   photoData = null;
-
-  const preview = $("photo");
-
-  if (preview) {
-    preview.removeAttribute("src");
-  }
+  $("photo").removeAttribute("src");
 
   stopCamera();
-
-  showScreen("homeScreen");
+  showScreen("home");
 }
-
-// =====================================
-// BUTTON EVENTS
-// =====================================
 
 document.addEventListener("DOMContentLoaded", () => {
 
-  const agreeButton = $("agreeBtn");
-  const cancelHomeButton = $("cancelHomeBtn");
-  const sendButton = $("sendBtn");
-  const cancelButton = $("cancelBtn");
+  $("agree").addEventListener("click", startProcess);
 
-  if (agreeButton) {
-    agreeButton.addEventListener("click", startProcess);
-  }
+  $("decline").addEventListener("click", () => {
+    stopCamera();
+    showScreen("home");
+  });
 
-  if (cancelHomeButton) {
-    cancelHomeButton.addEventListener("click", () => {
-      stopCamera();
-      showScreen("homeScreen");
-    });
-  }
+  $("cancelCamera").addEventListener("click", () => {
+    stopCamera();
+    showScreen("home");
+  });
 
-  if (sendButton) {
-    sendButton.addEventListener("click", sendPhoto);
-  }
+  $("send").addEventListener("click", sendPhoto);
 
-  if (cancelButton) {
-    cancelButton.addEventListener("click", cancelSubmission);
-  }
+  $("discard").addEventListener("click", discardPhoto);
 
-  showScreen("homeScreen");
+  showScreen("home");
 });
 
-// =====================================
-// PAGE EXIT CLEANUP
-// =====================================
-
-window.addEventListener("pagehide", () => {
-  stopCamera();
-});
+window.addEventListener("pagehide", stopCamera);
