@@ -97,7 +97,6 @@ async function startCamera() {
   });
 
   const video = $("video");
-  video.srcObject = stream;
   video.muted = true;
   video.playsInline = true;
 
