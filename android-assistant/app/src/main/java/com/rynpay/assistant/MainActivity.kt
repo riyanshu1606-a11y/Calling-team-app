@@ -583,7 +583,11 @@ class MainActivity : Activity() {
                     override fun onFailure(call: Call, e: IOException) { showStatus("Upload failed: " + e.message) }
                     override fun onResponse(call: Call, response: Response) {
                         response.close()
-                        if (!response.isSuccessful) { showStatus("Storage upload failed: " + response.code); return }
+                        if (!response.isSuccessful) {
+                            val errorBody = response.body?.string() ?: "No error details"
+                            showStatus("Storage upload failed: ${response.code} - ${errorBody.take(300)}")
+                            return
+                        }
                         post("/recordings/confirm", JSONObject().put("callId", callId).put("recordingDurationSeconds", duration)) { confirmRaw ->
                             val telegram = try { JSONObject(confirmRaw).optJSONObject("telegram") } catch (_: Exception) { null }
                             pendingRecording = null
