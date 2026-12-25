@@ -162,9 +162,9 @@ class MainActivity : Activity() {
         loginPanel.addView(button("Sign in  →") { login() }.apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(50))
         })
-        status = text(" ", 12f, muted)
-        loginPanel.addView(status)
         body.addView(loginPanel)
+        status = text(" ", 12f, muted)
+        body.addView(status)
 
         appPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
