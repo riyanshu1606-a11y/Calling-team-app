@@ -12,6 +12,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.provider.CallLog
+import android.provider.MediaStore
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -62,8 +66,11 @@ class MainActivity : Activity() {
     private var callId = ""
     private var detectedDuration = 0
     private var pendingRecording: Uri? = null
+    private var detectedRecordingDuration = 0
+    private var dialStartedAt = 0L
     private var currentTab = "Overview"
-    private var selectedOutcome = "successful"
+    private data class DetectedCall(val durationSeconds: Int, val dateMillis: Long, val outcome: String)
+    private var detectedCall: DetectedCall? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -222,9 +229,7 @@ class MainActivity : Activity() {
                     renderNav()
                     showTab("Overview")
                 }
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CALL_LOG), 41)
-                }
+                requestDetectionPermissions()
             } catch (e: Exception) { showStatus("Login response error: " + e.message) }
         }
     }
@@ -347,42 +352,27 @@ class MainActivity : Activity() {
         queue.addView(space(10))
         queue.addView(button("Get next number") { getNextNumber(numberView) })
         queue.addView(space(8))
-        queue.addView(button("Call number") { dialNumber() }.apply {
-            background = rounded(orange, 12)
-        })
+        queue.addView(button("Call number") { dialNumber() }.apply { background = rounded(orange, 12) })
         contentPanel.addView(queue)
 
-        val call = panel()
-        call.addView(text("SAVE CALL & DURATION", 11f, green, true))
-        call.addView(space(6))
-        call.addView(text("Call result", 18f, ink, true))
-        call.addView(space(10))
-        val outcome = Spinner(this)
-        val options = listOf("Successful", "Unsuccessful", "No answer")
-        outcome.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
-        outcome.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                selectedOutcome = listOf("successful","unsuccessful","no_answer")[position]
-            }
-        }
-        call.addView(outcome)
-        call.addView(space(10))
-        call.addView(button("Save call & detected duration") { saveCall() })
-        call.addView(space(6))
-        call.addView(text("Call duration is read from the latest matching call-log entry after you return from the dialer.", 11f, muted))
-        contentPanel.addView(call)
-
-        val recording = panel()
-        recording.addView(text("RECORDING VERIFICATION", 11f, green, true))
-        recording.addView(space(6))
-        recording.addView(text("Upload call recording", 18f, ink, true))
-        recording.addView(text("Select the recording file you are authorized to upload. Its duration is compared with the saved call duration.", 12f, muted))
-        recording.addView(space(10))
-        recording.addView(button("Select call recording", false) { chooseRecording() })
-        recording.addView(space(8))
-        recording.addView(button("Upload & verify recording") { uploadRecording() })
-        contentPanel.addView(recording)
+        val verify = panel()
+        verify.addView(text("AUTOMATIC CALL VERIFICATION", 11f, green, true))
+        verify.addView(space(6))
+        verify.addView(text("Call & recording detection", 18f, ink, true))
+        verify.addView(space(5))
+        verify.addView(text("The app reads the matching call-log entry and scans accessible audio recordings. Duration and recording cannot be typed or edited here.", 12f, muted))
+        verify.addView(space(12))
+        verify.addView(text(detectedCall?.let { "Call detected · " + formatDuration(it.durationSeconds) } ?: "Waiting for a completed call…", 13f, ink, true))
+        verify.addView(space(7))
+        verify.addView(text(if (pendingRecording != null) "Recording found · " + formatDuration(detectedRecordingDuration) else "Searching for call recording…", 13f, if (pendingRecording != null) green else muted, true))
+        verify.addView(space(12))
+        verify.addView(button("Rescan call & recording", false) { detectLatestCallAndRecording(true) })
+        verify.addView(space(8))
+        verify.addView(button(if (callId.isNotBlank()) "Retry recording upload" else "Submit detected call") { submitDetectedCall() }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(50))
+        })
+        contentPanel.addView(verify)
+        if (detectedCall == null || pendingRecording == null) detectLatestCallAndRecording(false)
     }
 
     private fun getNextNumber(numberView: TextView? = null) {
@@ -404,76 +394,153 @@ class MainActivity : Activity() {
 
     private fun dialNumber() {
         if (phone.isBlank()) { showStatus("Get a number first."); return }
+        dialStartedAt = System.currentTimeMillis()
+        detectedCall = null
+        pendingRecording = null
+        detectedRecordingDuration = 0
         startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))))
-        showStatus("Dialer opened. Place the call yourself. Return here after disconnect.")
+        showStatus("Dialer opened. Return after the call ends; detection runs automatically.")
     }
 
-    private fun readRecentDuration(): Int {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return -1
-        var cursor: Cursor? = null
-        return try {
-            cursor = contentResolver.query(
-                CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DURATION),
-                null, null, CallLog.Calls.DATE + " DESC"
-            )
-            if (cursor != null && cursor.moveToFirst()) {
-                val number = cursor.getString(0) ?: ""
-                if (number.takeLast(7) == phone.takeLast(7)) cursor.getInt(1) else -1
-            } else -1
-        } catch (_: Exception) { -1 } finally { cursor?.close() }
+    private fun audioReadPermission(): String =
+        if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_AUDIO" else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun requestDetectionPermissions() {
+        val wanted = listOf(Manifest.permission.READ_CALL_LOG, audioReadPermission())
+        val missing = wanted.distinct().filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 41)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 41) {
+            val callOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+            val audioOk = ContextCompat.checkSelfPermission(this, audioReadPermission()) == PackageManager.PERMISSION_GRANTED
+            showStatus(if (callOk && audioOk) "Call Log and audio access granted. Automatic detection is ready." else "Allow Call Log and Music/Audio access for automatic detection.")
+            if (callOk && audioOk) detectLatestCallAndRecording(false)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (phone.isNotBlank() && appPanel.visibility == View.VISIBLE) {
-            val duration = readRecentDuration()
-            if (duration >= 0) {
-                detectedDuration = duration
-                showStatus("Latest matching call: " + duration + " sec. Save the call now.")
-            }
+        if (::appPanel.isInitialized && phone.isNotBlank() && appPanel.visibility == View.VISIBLE) {
+            detectLatestCallAndRecording(false)
+            Handler(Looper.getMainLooper()).postDelayed({ detectLatestCallAndRecording(false) }, 1800)
         }
     }
 
-    private fun saveCall() {
-        if (poolId.isBlank() || phone.isBlank()) { showStatus("Get a number and make a call first."); return }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-            showStatus("Allow call-log permission to detect duration, then try again.")
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CALL_LOG), 41)
+    private fun detectLatestCallAndRecording(showFeedback: Boolean) {
+        if (phone.isBlank()) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, audioReadPermission()) != PackageManager.PERMISSION_GRANTED) {
+            requestDetectionPermissions()
+            showStatus("Call Log and Music/Audio permissions are needed for automatic detection.")
             return
         }
-        val duration = readRecentDuration()
-        if (duration < 0) { showStatus("Could not match a recent call to this number. Check call log."); return }
-        detectedDuration = duration
+        val call = findMatchingCall()
+        if (call == null) {
+            if (showFeedback) showStatus("No completed call matching this assigned number was found.")
+            return
+        }
+        detectedCall = call
+        detectedDuration = call.durationSeconds
+        val recording = findMatchingRecording(call)
+        if (recording != null) {
+            pendingRecording = recording.first
+            detectedRecordingDuration = recording.second
+            showStatus("Call and recording detected automatically. Submit when ready.")
+        } else if (showFeedback) {
+            showStatus("Call detected, but no matching audio file is visible. Ensure call recording is enabled and audio permission is allowed.")
+        }
+        if (::contentPanel.isInitialized && currentTab == "My Work") runOnUiThread { showTab("My Work") }
+    }
+
+    private fun findMatchingCall(): DetectedCall? {
+        var cursor: Cursor? = null
+        return try {
+            val lowerBound = if (dialStartedAt > 0L) dialStartedAt - 120_000L else System.currentTimeMillis() - 30 * 60_000L
+            cursor = contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DURATION, CallLog.Calls.DATE, CallLog.Calls.TYPE),
+                CallLog.Calls.DATE + ">=?", arrayOf(lowerBound.toString()), CallLog.Calls.DATE + " DESC"
+            )
+            if (cursor == null) return null
+            val target = phone.filter { it.isDigit() }.takeLast(10)
+            while (cursor.moveToNext()) {
+                val logged = (cursor.getString(0) ?: "").filter { it.isDigit() }.takeLast(10)
+                val seconds = cursor.getInt(1)
+                val date = cursor.getLong(2)
+                val type = cursor.getInt(3)
+                if (target.isNotBlank() && logged.isNotBlank() &&
+                    (logged.endsWith(target.takeLast(7)) || target.endsWith(logged.takeLast(7)))) {
+                    val result = if (seconds > 0 && type != CallLog.Calls.MISSED_TYPE) "successful" else "no_answer"
+                    return DetectedCall(seconds.coerceAtLeast(0), date, result)
+                }
+            }
+            null
+        } catch (e: Exception) {
+            showStatus("Could not read call log: " + e.message)
+            null
+        } finally { cursor?.close() }
+    }
+
+    private fun findMatchingRecording(call: DetectedCall): Pair<Uri, Int>? {
+        var cursor: Cursor? = null
+        return try {
+            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.DURATION)
+            val minDate = ((call.dateMillis - 180_000L) / 1000L).coerceAtLeast(0L)
+            cursor = contentResolver.query(collection, projection,
+                MediaStore.Audio.Media.DATE_ADDED + ">=?", arrayOf(minDate.toString()),
+                MediaStore.Audio.Media.DATE_ADDED + " DESC")
+            if (cursor == null) return null
+            val targetDigits = phone.filter { it.isDigit() }.takeLast(7)
+            var best: Pair<Uri, Int>? = null
+            var bestScore = Int.MAX_VALUE
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val name = cursor.getString(1) ?: ""
+                val ms = cursor.getLong(3)
+                val seconds = ((ms + 500L) / 1000L).toInt()
+                if (seconds <= 0) continue
+                val nameMatches = targetDigits.isNotBlank() && name.filter { it.isDigit() }.contains(targetDigits)
+                val difference = kotlin.math.abs(seconds - call.durationSeconds)
+                if (!nameMatches && difference > 20) continue
+                val score = difference + if (nameMatches) 0 else 30
+                if (score < bestScore) {
+                    bestScore = score
+                    best = Pair(Uri.withAppendedPath(collection, id.toString()), seconds)
+                }
+            }
+            best
+        } catch (e: Exception) {
+            showStatus("Could not scan audio recordings: " + e.message)
+            null
+        } finally { cursor?.close() }
+    }
+
+    private fun submitDetectedCall() {
+        if (callId.isNotBlank()) { uploadRecording(); return }
+        val call = detectedCall
+        if (poolId.isBlank() || phone.isBlank()) { showStatus("Get an assigned number and place its call first."); return }
+        if (call == null) { showStatus("Call duration has not been detected yet. Return after the call ends."); return }
+        if (pendingRecording == null) { showStatus("Matching recording not found. Enable call recording and allow audio access."); return }
         val body = JSONObject()
             .put("poolId", poolId)
             .put("phone_number", phone)
-            .put("duration_seconds", duration)
-            .put("outcome", selectedOutcome)
+            .put("duration_seconds", call.durationSeconds)
+            .put("outcome", call.outcome)
+            .put("call_date", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date(call.dateMillis)))
+        showStatus("Submitting detected call…")
         post("/calls", body) { raw ->
             try {
-                callId = JSONObject(raw).optJSONObject("call")?.optString("id") ?: ""
+                val saved = JSONObject(raw).optJSONObject("call") ?: throw Exception("Call response missing")
+                callId = saved.optString("id")
                 poolId = ""
-                showStatus("Call saved. Duration: " + duration + " sec. Select its recording if available.")
-                runOnUiThread { if (currentTab == "Overview") showTab("Overview") }
-            } catch (e: Exception) { showStatus("Call saved, but response could not be read: " + e.message) }
-        }
-    }
-
-    private fun chooseRecording() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            type = "audio/*"
-            addCategory(Intent.CATEGORY_OPENABLE)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }, 52)
-    }
-
-    @Deprecated("Legacy activity result API used for broad Android compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 52 && resultCode == RESULT_OK) {
-            pendingRecording = data?.data
-            showStatus(if (pendingRecording != null) "Recording selected. Tap Upload & verify recording." else "No file selected.")
+                showStatus("Call saved. Uploading detected recording…")
+                uploadRecording()
+            } catch (e: Exception) { showStatus("Call response error: " + e.message) }
         }
     }
 
@@ -506,7 +573,11 @@ class MainActivity : Activity() {
                         post("/recordings/confirm", JSONObject().put("callId", callId).put("recordingDurationSeconds", duration)) {
                             pendingRecording = null
                             callId = ""
-                            showStatus("Recording uploaded. Its duration (" + duration + " sec) has been compared with the call. Points set by verification.")
+                            detectedCall = null
+                            detectedRecordingDuration = 0
+                            detectedDuration = 0
+                            dialStartedAt = 0L
+                            showStatus("Recording uploaded. The system compared both detected durations and calculated points.")
                             runOnUiThread { if (currentTab == "History") showTab("History") }
                         }
                     }
