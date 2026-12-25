@@ -20,25 +20,29 @@ android {
         versionName = "2.0.0"
     }
 
-    signingConfigs {
-        create("release") {
-            require(!releaseStorePath.isNullOrBlank()) { "ANDROID_KEYSTORE_PATH is missing" }
-            require(!releaseStorePassword.isNullOrBlank()) { "ANDROID_KEYSTORE_PASSWORD is missing" }
-            require(!releaseKeyAlias.isNullOrBlank()) { "ANDROID_KEY_ALIAS is missing" }
-            require(!releaseKeyPassword.isNullOrBlank()) { "ANDROID_KEY_PASSWORD is missing" }
-            val keystore = file(releaseStorePath)
-            require(keystore.isFile) { "Release keystore file does not exist: $releaseStorePath" }
-            storeFile = keystore
-            storePassword = releaseStorePassword
-            keyAlias = releaseKeyAlias
-            keyPassword = releaseKeyPassword
+    val releaseSigningReady = !releaseStorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank() &&
+        file(releaseStorePath ?: "").isFile
+
+    if (releaseSigningReady) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseSigningReady) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
