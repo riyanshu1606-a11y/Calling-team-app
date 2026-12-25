@@ -1,0 +1,58 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { createClient } from '@supabase/supabase-js';
+
+const app = express();
+app.use(express.json({limit:'1mb'}));
+app.use((req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
+const env=process.env;
+const supabase=createClient(env.SUPABASE_URL||'',env.SUPABASE_SERVICE_ROLE_KEY||'',{auth:{persistSession:false,autoRefreshToken:false}});
+const secret=env.SESSION_SECRET||'';
+const clean=v=>String(v??'').trim();
+const money=n=>Math.round(Number(n||0)*100)/100;
+const cookieOpts={httpOnly:true,sameSite:'lax',secure:true,path:'/',maxAge:8*60*60*1000};
+function issue(user){return jwt.sign({sub:user.id,name:user.name,employeeId:user.employee_id,role:user.role},secret,{expiresIn:'8h'});}
+function auth(req,res,next){
+  try{if(!secret)throw Error('SESSION_SECRET missing');const token=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('rynpay.sid='))?.slice(11);if(!token)throw Error('Sign in required');req.user=jwt.verify(decodeURIComponent(token),secret);next();}
+  catch{return res.status(401).json({error:'Please sign in again'});}
+}
+const admin=(req,res,next)=>req.user?.role==='admin'?next():res.status(403).json({error:'Admin access required'});
+async function db(q){const {data,error}=await q;if(error)throw error;return data;}
+async function audit(userId,action,details={}){await supabase.from('audit_logs').insert({actor_id:userId,action,details});}
+async function notifyIntegrations(call,assistant){
+  const payload={event:'call_recorded',call,assistant};
+  if(env.SHEETS_WEBHOOK_URL&&env.SHEETS_WEBHOOK_SECRET){try{await fetch(env.SHEETS_WEBHOOK_URL,{method:'POST',headers:{'content-type':'application/json','x-webhook-secret':env.SHEETS_WEBHOOK_SECRET},body:JSON.stringify(payload)});}catch(e){console.error('Sheets webhook:',e.message);}}
+}
+app.get('/health',(req,res)=>res.json({ok:true,service:'Rynpay Calling Management'}));
+app.get('/me',auth,(req,res)=>res.json({user:{id:req.user.sub,name:req.user.name,employeeId:req.user.employeeId,role:req.user.role}}));
+app.post('/login',async(req,res)=>{
+ try{
+  if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!secret)return res.status(503).json({error:'Backend environment variables are not configured'});
+  const employeeId=clean(req.body.employeeId),password=String(req.body.password||'');
+  if(!employeeId||!password)return res.status(400).json({error:'Employee ID and password required'});
+  // Create the first admin only when the configured bootstrap credentials are supplied.
+  if(employeeId===clean(env.ADMIN_EMPLOYEE_ID)&&password===String(env.ADMIN_PASSWORD||'')){
+   const existing=await db(supabase.from('users').select('id').eq('employee_id',employeeId).maybeSingle());
+   if(!existing){const hash=await bcrypt.hash(password,12);await db(supabase.from('users').insert({name:clean(env.ADMIN_NAME)||'Pikachu',employee_id:employeeId,password_hash:hash,role:'admin'}));}
+  }
+  const u=await db(supabase.from('users').select('id,name,employee_id,password_hash,role,active').eq('employee_id',employeeId).maybeSingle());
+  if(!u||u.active===false||!(await bcrypt.compare(password,u.password_hash)))return res.status(401).json({error:'Incorrect Employee ID or password'});
+  res.cookie('rynpay.sid',issue(u),cookieOpts);res.json({user:{id:u.id,name:u.name,employeeId:u.employee_id,role:u.role}});
+ }catch(e){console.error(e);res.status(500).json({error:'Login failed. Check Supabase setup.'});}
+});
+app.post('/logout',(req,res)=>{res.clearCookie('rynpay.sid',{httpOnly:true,sameSite:'lax',secure:true,path:'/'});res.json({ok:true});});
+app.get('/admin/assistants',auth,admin,async(req,res)=>{try{const rows=await db(supabase.from('users').select('id,name,employee_id,active,created_at').eq('role','assistant').order('created_at',{ascending:false}));res.json({assistants:rows});}catch(e){res.status(500).json({error:e.message});}});
+app.post('/admin/assistants',auth,admin,async(req,res)=>{try{const name=clean(req.body.name),employeeId=clean(req.body.employeeId),password=String(req.body.password||'');if(!name||!employeeId||password.length<8)return res.status(400).json({error:'Name, Employee ID and password (8+ characters) required'});const password_hash=await bcrypt.hash(password,12);const row=await db(supabase.from('users').insert({name,employee_id:employeeId,password_hash,role:'assistant',active:true}).select('id,name,employee_id,active').single());await audit(req.user.sub,'assistant_created',{assistant_id:row.id});res.status(201).json({assistant:row});}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Employee ID already exists':e.message});}});
+app.patch('/admin/assistants/:id',auth,admin,async(req,res)=>{try{const active=!!req.body.active;const row=await db(supabase.from('users').update({active}).eq('id',req.params.id).eq('role','assistant').select('id,name,employee_id,active').single());await audit(req.user.sub,'assistant_status_changed',{assistant_id:row.id,active});res.json({assistant:row});}catch(e){res.status(500).json({error:e.message});}});
+async function getRate(seconds){const rules=await db(supabase.from('rate_rules').select('*').order('min_seconds'));return rules.find(r=>seconds>=r.min_seconds&&(r.max_seconds==null||seconds<=r.max_seconds))?.amount??0;}
+app.get('/calls',auth,async(req,res)=>{try{let q=supabase.from('call_records').select('*,users:assistant_id(name,employee_id)').order('call_date',{ascending:false}).limit(250);if(req.user.role==='assistant')q=q.eq('assistant_id',req.user.sub);else if(req.query.assistantId)q=q.eq('assistant_id',req.query.assistantId);const calls=await db(q);res.json({calls});}catch(e){res.status(500).json({error:e.message});}});
+app.post('/calls',auth,async(req,res)=>{try{const phone_number=clean(req.body.phone_number),duration_seconds=Math.max(0,Math.floor(Number(req.body.duration_seconds||0))),outcome=clean(req.body.outcome)||'completed',notes=clean(req.body.notes).slice(0,1000);if(!phone_number||!duration_seconds)return res.status(400).json({error:'Phone number and duration are required'});const base_amount=money(await getRate(duration_seconds));const row=await db(supabase.from('call_records').insert({assistant_id:req.user.sub,phone_number,duration_seconds,outcome,notes,call_date:req.body.call_date||new Date().toISOString(),recording_status:'missing',base_amount,payable_amount:money(base_amount*.5)}).select('*').single());await notifyIntegrations(row,{name:req.user.name,employee_id:req.user.employeeId});res.status(201).json({call:row});}catch(e){res.status(500).json({error:e.message});}});
+app.post('/recordings/upload-url',auth,async(req,res)=>{try{const call=await db(supabase.from('call_records').select('id,assistant_id,recording_status').eq('id',req.body.callId).single());if(req.user.role!=='admin'&&call.assistant_id!==req.user.sub)return res.status(403).json({error:'Not your call'});const ext=String(req.body.extension||'m4a').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,6)||'m4a';const path=`${call.assistant_id}/${call.id}/recording.${ext}`;const {data,error}=await supabase.storage.from('call-recordings').createSignedUploadUrl(path,{upsert:true});if(error)throw error;res.json({path,token:data.token,signedUrl:data.signedUrl});}catch(e){res.status(500).json({error:e.message});}});
+app.post('/recordings/confirm',auth,async(req,res)=>{try{const call=await db(supabase.from('call_records').select('*').eq('id',req.body.callId).single());if(req.user.role!=='admin'&&call.assistant_id!==req.user.sub)return res.status(403).json({error:'Not your call'});const {data:files,error}=await supabase.storage.from('call-recordings').list(call.assistant_id+'/'+call.id);if(error)throw error;if(!files?.length)return res.status(400).json({error:'Recording file not found in storage'});const recording_path=call.assistant_id+'/'+call.id+'/'+files[0].name;const updated=await db(supabase.from('call_records').update({recording_path,recording_status:'uploaded',payable_amount:money(call.base_amount)}).eq('id',call.id).select('*').single());await audit(req.user.sub,'recording_uploaded',{call_id:call.id});await sendTelegram(recording_path,call);res.json({call:updated});}catch(e){res.status(500).json({error:e.message});}});
+async function sendTelegram(path,call){if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return;try{const {data,error}=await supabase.storage.from('call-recordings').createSignedUrl(path,3600);if(error)throw error;const body=new URLSearchParams({chat_id:env.TELEGRAM_CHAT_ID,audio:data.signedUrl,caption:'Verified call recording · '+call.phone_number});await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/sendAudio',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body});}catch(e){console.error('Telegram send:',e.message);}}
+app.post('/admin/recordings/:id/reject',auth,admin,async(req,res)=>{try{const call=await db(supabase.from('call_records').select('id,base_amount').eq('id',req.params.id).single());const updated=await db(supabase.from('call_records').update({recording_status:'rejected',payable_amount:money(call.base_amount*.5)}).eq('id',call.id).select('*').single());await audit(req.user.sub,'recording_rejected',{call_id:call.id,reason:clean(req.body.reason)});res.json({call:updated});}catch(e){res.status(500).json({error:e.message});}});
+app.get('/reports',auth,async(req,res)=>{try{let q=supabase.from('call_records').select('assistant_id,duration_seconds,recording_status,base_amount,payable_amount,call_date,users:assistant_id(name,employee_id)').order('call_date',{ascending:false}).limit(2000);if(req.user.role==='assistant')q=q.eq('assistant_id',req.user.sub);const rows=await db(q);const total=rows.reduce((a,c)=>({calls:a.calls+1,seconds:a.seconds+c.duration_seconds,earnings:a.earnings+Number(c.payable_amount||0),pending:a.pending+(c.recording_status==='pending'?1:0)}),{calls:0,seconds:0,earnings:0,pending:0});res.json({summary:total,rows});}catch(e){res.status(500).json({error:e.message});}});
+app.get('/admin/rates',auth,admin,async(req,res)=>{try{res.json({rates:await db(supabase.from('rate_rules').select('*').order('min_seconds'))});}catch(e){res.status(500).json({error:e.message});}});
+app.put('/admin/rates',auth,admin,async(req,res)=>{try{const rates=req.body.rates;if(!Array.isArray(rates)||!rates.length)return res.status(400).json({error:'Rates required'});for(const r of rates){if(Number(r.min_seconds)<0||Number(r.amount)<0)return res.status(400).json({error:'Invalid rate'});await db(supabase.from('rate_rules').update({amount:Number(r.amount)}).eq('id',r.id));}res.json({rates:await db(supabase.from('rate_rules').select('*').order('min_seconds'))});}catch(e){res.status(500).json({error:e.message});}});
+export default app;
