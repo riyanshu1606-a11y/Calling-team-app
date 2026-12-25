@@ -398,7 +398,9 @@ class MainActivity : Activity() {
         showStatus("Dialer opened. Return after the call ends; detection runs automatically.")
     }
 
-    private fun audioReadPermission(): String = Manifest.permission.READ_EXTERNAL_STORAGE
+    private fun audioReadPermission(): String =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
 
     private fun requestDetectionPermissions() {
         val wanted = listOf(Manifest.permission.READ_CALL_LOG, audioReadPermission())
@@ -546,12 +548,26 @@ class MainActivity : Activity() {
         val uri = pendingRecording
         if (callId.isBlank() || uri == null) { showStatus("Detected call or matching recording is not ready yet."); return }
         val duration = try {
-            val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(this, uri)
-            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            retriever.release()
-            ((ms + 500) / 1000).toInt()
-        } catch (e: Exception) { showStatus("Cannot read audio duration: " + e.message); return }
+            // Read the provider-backed content:// URI through ContentResolver.
+            // This works with MediaStore URIs across Android versions and OEM recorders.
+            contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(descriptor.fileDescriptor)
+                    val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull() ?: 0L
+                    ((ms + 500L) / 1000L).toInt()
+                } finally {
+                    retriever.release()
+                }
+            } ?: 0
+        } catch (e: SecurityException) {
+            showStatus("Android denied access to this recording. Allow Music and audio permission, then rescan.")
+            return
+        } catch (e: Exception) {
+            showStatus("Could not read this recording. Try rescan or select a recording saved in shared storage.")
+            return
+        }
         if (duration <= 0) { showStatus("Audio duration could not be read."); return }
         val mime = contentResolver.getType(uri) ?: "audio/mp4"
         val extension = mime.substringAfter('/').substringBefore(';').let { if (it == "mpeg") "mp3" else it }
