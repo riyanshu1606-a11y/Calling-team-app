@@ -28,18 +28,25 @@ app.get('/health',(req,res)=>res.json({ok:true,service:'Rynpay Calling Managemen
 app.get('/me',auth,(req,res)=>res.json({user:{id:req.user.sub,name:req.user.name,employeeId:req.user.employeeId,role:req.user.role}}));
 app.post('/login',async(req,res)=>{
  try{
-  if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!secret)return res.status(503).json({error:'Backend environment variables are not configured'});
-  const employeeId=clean(req.body.employeeId),password=String(req.body.password||'');
-  if(!employeeId||!password)return res.status(400).json({error:'Employee ID and password required'});
-  // Create the first admin only when the configured bootstrap credentials are supplied.
-  if(employeeId===clean(env.ADMIN_EMPLOYEE_ID)&&password===String(env.ADMIN_PASSWORD||'')){
-   const existing=await db(supabase.from('users').select('id').eq('employee_id',employeeId).maybeSingle());
-   if(!existing){const hash=await bcrypt.hash(password,12);await db(supabase.from('users').insert({name:clean(env.ADMIN_NAME)||'Pikachu',employee_id:employeeId,password_hash:hash,role:'admin'}));}
+  if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!secret)return res.status(503).json({error:'Backend setup incomplete: check SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SESSION_SECRET in EdgeOne.'});
+  const employeeId=clean(req.body?.employeeId),password=String(req.body?.password||'');
+  if(!employeeId||!password)return res.status(400).json({error:'Employee ID and password are required.'});
+  let u=await db(supabase.from('users').select('id,name,employee_id,password_hash,role,active').eq('employee_id',employeeId).maybeSingle());
+  const bootstrapId=clean(env.ADMIN_EMPLOYEE_ID),bootstrapPassword=String(env.ADMIN_PASSWORD||'');
+  if(!u&&bootstrapId&&bootstrapPassword&&employeeId===bootstrapId&&password===bootstrapPassword){
+   const hash=await bcrypt.hash(password,12);
+   try{
+    u=await db(supabase.from('users').insert({name:clean(env.ADMIN_NAME)||'Pikachu',employee_id:bootstrapId,password_hash:hash,role:'admin',active:true}).select('id,name,employee_id,password_hash,role,active').single());
+   }catch(insertError){
+    if(insertError.code!=='23505')throw insertError;
+    u=await db(supabase.from('users').select('id,name,employee_id,password_hash,role,active').eq('employee_id',employeeId).single());
+   }
   }
-  const u=await db(supabase.from('users').select('id,name,employee_id,password_hash,role,active').eq('employee_id',employeeId).maybeSingle());
-  if(!u||u.active===false||!(await bcrypt.compare(password,u.password_hash)))return res.status(401).json({error:'Incorrect Employee ID or password'});
-  res.cookie('rynpay.sid',issue(u),cookieOpts);res.json({user:{id:u.id,name:u.name,employeeId:u.employee_id,role:u.role}});
- }catch(e){console.error(e);res.status(500).json({error:'Login failed. Check Supabase setup.'});}
+  if(!u&&(!bootstrapId||!bootstrapPassword))return res.status(503).json({error:'Admin account is not initialized. Set ADMIN_EMPLOYEE_ID and ADMIN_PASSWORD in EdgeOne environment variables, then redeploy.'});
+  if(!u||u.active===false||!u.password_hash||!(await bcrypt.compare(password,u.password_hash)))return res.status(401).json({error:'Incorrect Employee ID or password, or account is inactive.'});
+  res.cookie('rynpay.sid',issue(u),cookieOpts);
+  res.json({user:{id:u.id,name:u.name,employeeId:u.employee_id,role:u.role}});
+ }catch(e){console.error('Login error:',e);res.status(500).json({error:'Login failed: '+(e.message||'database or server error')});}
 });
 app.post('/logout',(req,res)=>{res.clearCookie('rynpay.sid',{httpOnly:true,sameSite:'lax',secure:true,path:'/'});res.json({ok:true});});
 app.get('/admin/assistants',auth,admin,async(req,res)=>{try{const rows=await db(supabase.from('users').select('id,name,employee_id,active,created_at').eq('role','assistant').order('created_at',{ascending:false}));res.json({assistants:rows});}catch(e){res.status(500).json({error:e.message});}});
