@@ -51,6 +51,13 @@ app.post('/login',async(req,res)=>{
 });
 app.post('/logout',(req,res)=>{res.clearCookie('rynpay.sid',{httpOnly:true,sameSite:'lax',secure:true,path:'/'});res.json({ok:true});});
 app.get('/admin/assistants',auth,admin,async(req,res)=>{try{const rows=await db(supabase.from('users').select('id,name,employee_id,active,created_at').eq('role','assistant').order('created_at',{ascending:false}));res.json({assistants:rows});}catch(e){res.status(500).json({error:e.message});}});
+app.get('/admin/assistants/:id/details',auth,admin,async(req,res)=>{
+ try{
+  const assistant=await db(supabase.from('users').select('id,name,employee_id,active,created_at').eq('id',req.params.id).eq('role','assistant').single());
+  const calls=await db(supabase.from('call_records').select('id,phone_number,duration_seconds,outcome,notes,call_date,recording_status,base_amount,payable_amount').eq('assistant_id',assistant.id).order('call_date',{ascending:false}).limit(5000));
+  res.json({assistant,calls});
+ }catch(e){res.status(500).json({error:e.message});}
+});
 app.post('/admin/assistants',auth,admin,async(req,res)=>{try{const name=clean(req.body.name),employeeId=clean(req.body.employeeId),password=String(req.body.password||'');if(!name||!employeeId||password.length<8)return res.status(400).json({error:'Name, Employee ID and password (8+ characters) required'});const password_hash=await bcrypt.hash(password,12);const row=await db(supabase.from('users').insert({name,employee_id:employeeId,password_hash,role:'assistant',active:true}).select('id,name,employee_id,active').single());await audit(req.user.sub,'assistant_created',{assistant_id:row.id});res.status(201).json({assistant:row});}catch(e){res.status(e.code==='23505'?409:500).json({error:e.code==='23505'?'Employee ID already exists':e.message});}});
 app.patch('/admin/assistants/:id',auth,admin,async(req,res)=>{try{const active=!!req.body.active;const row=await db(supabase.from('users').update({active}).eq('id',req.params.id).eq('role','assistant').select('id,name,employee_id,active').single());await audit(req.user.sub,'assistant_status_changed',{assistant_id:row.id,active});res.json({assistant:row});}catch(e){res.status(500).json({error:e.message});}});
 async function getRate(seconds){const rules=await db(supabase.from('rate_rules').select('*').order('min_seconds'));return rules.find(r=>seconds>=r.min_seconds&&(r.max_seconds==null||seconds<=r.max_seconds))?.amount??0;}
