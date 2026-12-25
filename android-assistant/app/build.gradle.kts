@@ -1,20 +1,12 @@
-import java.util.Base64
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val releaseStoreFile = layout.buildDirectory.file("ryn-release-key.jks")
-val releaseStoreBase64 = providers.environmentVariable("ANDROID_KEYSTORE_BASE64").orNull
+val releaseStorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
-
-if (!releaseStoreBase64.isNullOrBlank()) {
-    val decoded = Base64.getDecoder().decode(releaseStoreBase64)
-    releaseStoreFile.get().asFile.writeBytes(decoded)
-}
 
 android {
     namespace = "com.rynpay.assistant"
@@ -30,12 +22,16 @@ android {
 
     signingConfigs {
         create("release") {
-            if (!releaseStoreBase64.isNullOrBlank()) {
-                storeFile = releaseStoreFile.get().asFile
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
-            }
+            require(!releaseStorePath.isNullOrBlank()) { "ANDROID_KEYSTORE_PATH is missing" }
+            require(!releaseStorePassword.isNullOrBlank()) { "ANDROID_KEYSTORE_PASSWORD is missing" }
+            require(!releaseKeyAlias.isNullOrBlank()) { "ANDROID_KEY_ALIAS is missing" }
+            require(!releaseKeyPassword.isNullOrBlank()) { "ANDROID_KEY_PASSWORD is missing" }
+            val keystore = file(releaseStorePath)
+            require(keystore.isFile) { "Release keystore file does not exist: $releaseStorePath" }
+            storeFile = keystore
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
         }
     }
 
