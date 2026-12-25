@@ -74,7 +74,7 @@ $('uploadRecording').onclick=async()=>{const file=$('recordFile').files[0],callI
 $('saveRates').onclick=async()=>{try{const rates=[...document.querySelectorAll('[data-rate]')].map(x=>({id:x.dataset.rate,amount:Number(x.value)}));await api('/admin/rates',{method:'PUT',body:JSON.stringify({rates})});$('ratesMsg').textContent='Rates saved.'}catch(e){$('ratesMsg').textContent=e.message}};
 
 
-function showSection(id){['workArea','reportsArea','ratesArea','reviewArea'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden');}
+function showSection(id){['workArea','reportsArea','ratesArea','reviewArea','numberPoolArea'].forEach(x=>$(x).classList.add('hidden'));const target=$(id);if(target)target.classList.remove('hidden');}
 $('showCalls').onclick=()=>{showSection('workArea');loadCalls()};
 $('showReports').onclick=()=>{showSection('reportsArea');loadReports()};
 $('showRates').onclick=()=>{showSection('ratesArea');loadRates()};
@@ -83,7 +83,7 @@ $('assistantShowCalls').onclick=()=>{showSection('workArea');loadCalls()};
 $('assistantShowReports').onclick=()=>{showSection('reportsArea');loadReports()};
 
 
-$('showNumbers').onclick=()=>{['workArea','reportsArea','ratesArea','reviewArea','numberPoolArea'].forEach(x=>$(x).classList.add('hidden'));$('numberPoolArea').classList.remove('hidden');loadNumberPool()};
+$('showNumbers').onclick=()=>{showSection('numberPoolArea');loadNumberPool()};
 async function loadNumberPool(){try{const d=await api('/admin/numbers');$('poolPending').textContent=d.summary.pending||0;$('poolAssigned').textContent=d.summary.assigned||0;$('poolCompleted').textContent=d.summary.completed||0;$('poolList').innerHTML=d.numbers.length?d.numbers.map(n=>'<div class="person"><div><b>'+esc(n.phone_number)+'</b><small>'+esc(n.status)+' · attempts: '+n.attempt_count+(n.users?.name?' · '+esc(n.users.name):'')+'</small></div></div>').join(''):'<div class="empty">No numbers in the pool yet.</div>'}catch(e){$('poolList').textContent=e.message}}
 $('numberImportForm').addEventListener('submit',async e=>{e.preventDefault();try{const d=await api('/admin/numbers',{method:'POST',body:JSON.stringify({numbers:$('poolNumbers').value,consentConfirmed:$('poolConsent').checked})});$('poolImportMsg').textContent=d.added+' added · '+d.duplicates+' duplicates skipped.';$('poolNumbers').value='';loadNumberPool()}catch(e){$('poolImportMsg').textContent=e.message}});
 $('getNextNumber').onclick=async()=>{try{const d=await api('/numbers/next',{method:'POST',body:'{}'});if(!d.number){$('nextNumberMsg').textContent='No number available right now. Another assistant may need to take the previous 0-second attempt first.';return;}$('callPhone').value=d.number.phone_number;$('callPoolId').value=d.number.id;$('assignedNumber').textContent=d.number.phone_number+' · assigned to you';$('nextNumberMsg').textContent='Number assigned. Log the result after the call.'}catch(e){$('nextNumberMsg').textContent=e.message}};
