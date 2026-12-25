@@ -69,7 +69,7 @@ app.get('/admin/numbers',auth,admin,async(req,res)=>{try{
 }catch(e){res.status(500).json({error:e.message});}});
 app.post('/admin/numbers',auth,admin,async(req,res)=>{try{
  if(req.body?.consentConfirmed!==true)return res.status(400).json({error:'Confirm that these contacts have consented to be called.'});
- const raw=String(req.body.numbers||'').split(/[\\n,;]+/).map(x=>clean(x).replace(/[^+0-9]/g,'')).filter(Boolean);
+ const raw=String(req.body.numbers||'').split(/[,;]+/).flatMap(x=>x.split(String.fromCharCode(10))).map(x=>clean(x).replace(/[^+0-9]/g,'')).filter(Boolean);
  const unique=[...new Set(raw)];
  if(!unique.length)return res.status(400).json({error:'Enter at least one phone number.'});
  if(unique.length>1000)return res.status(400).json({error:'Add up to 1000 numbers per upload.'});
