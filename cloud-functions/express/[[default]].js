@@ -2,12 +2,13 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createClient } from '@supabase/supabase-js';
+import WebSocket from 'ws';
 
 const app = express();
 app.use(express.json({limit:'1mb'}));
 app.use((req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
 const env=process.env;
-const supabase=createClient(env.SUPABASE_URL||'',env.SUPABASE_SERVICE_ROLE_KEY||'',{auth:{persistSession:false,autoRefreshToken:false}});
+const supabase=createClient(env.SUPABASE_URL||'',env.SUPABASE_SERVICE_ROLE_KEY||'',{auth:{persistSession:false,autoRefreshToken:false},realtime:{transport:WebSocket}});
 const secret=env.SESSION_SECRET||'';
 const clean=v=>String(v??'').trim();
 const money=n=>Math.round(Number(n||0)*100)/100;
