@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rynpay Calling Assistant Management</title>
+<style>
+:root{--orange:#f47721;--green:#16845b;--ink:#17251f;--muted:#718078;--line:#e7eee9;--bg:#f5f8f6}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 90% 0,#fff0e5 0,transparent 30%),radial-gradient(circle at 0 90%,#e7f5ed 0,transparent 32%),var(--bg);font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);min-height:100vh}
+.wrap{max-width:1050px;margin:auto;padding:22px 16px}.brand{display:flex;align-items:center;gap:11px;margin:10px 0 28px}.mark{width:43px;height:43px;border-radius:14px;background:linear-gradient(145deg,var(--orange),#ff9a42);display:grid;place-items:center;color:white;font-weight:900;font-size:20px;box-shadow:0 8px 20px #f4772233}.brand b{font-size:17px;letter-spacing:-.4px}.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:0 14px 40px #173b2810;padding:24px}.login{max-width:420px;margin:30px auto}.eyebrow{color:var(--green);font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase}h1{font-size:25px;letter-spacing:-.8px;margin:8px 0}p{color:var(--muted);line-height:1.55;font-size:13px}.field{margin:16px 0}.field label{display:block;font-size:12px;font-weight:700;margin-bottom:7px}.field input{width:100%;border:1px solid #dce6df;border-radius:12px;padding:13px;font:inherit;outline:none}.field input:focus{border-color:var(--green);box-shadow:0 0 0 3px #16845b18}
+button{border:0;border-radius:12px;background:var(--green);color:white;padding:13px 16px;font-weight:750;font-size:13px;cursor:pointer}button:hover{filter:brightness(.96)}button.secondary{background:#fff;color:var(--ink);border:1px solid var(--line)}button.orange{background:var(--orange)}.full{width:100%}.msg{font-size:12px;min-height:18px;color:#bd3c30;margin-top:10px}
+.hidden{display:none!important}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.top h1{font-size:22px}.pill{display:inline-block;border-radius:30px;padding:6px 10px;background:#e9f6ef;color:var(--green);font-size:11px;font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}.stat{padding:17px;border:1px solid var(--line);border-radius:16px;background:#fff}.stat small{color:var(--muted);font-size:11px}.stat strong{display:block;font-size:23px;margin-top:7px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0}.section{margin-top:16px}.section h2{font-size:16px;margin:0 0 8px}.empty{border:1px dashed #d8e4dc;padding:22px;border-radius:14px;color:var(--muted);font-size:13px;text-align:center}
+.formrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}.list{display:grid;gap:9px}.person{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:13px;padding:13px;gap:10px}.person small{display:block;color:var(--muted);margin-top:3px}
+@media(max-width:620px){.wrap{padding:14px 12px}.brand{margin:4px 0 18px}.panel{padding:18px;border-radius:18px}.login{margin:12px auto}.grid{grid-template-columns:repeat(2,1fr);gap:8px}.stat{padding:13px}.stat strong{font-size:20px}.formrow{grid-template-columns:1fr}.top h1{font-size:19px}}
+</style></head><body><main class="wrap">
+<header class="brand"><div class="mark">R</div><div><b>Rynpay</b><small>Calling Assistant Management</small></div></header>
+<section id="loginView" class="panel login">
+<div class="eyebrow">Secure workspace</div><h1>Welcome back</h1><p>Admin aur assistants dono isi login screen se sign in karenge.</p>
+<form id="loginForm">
+<div class="field"><label for="employeeId">Employee ID</label><input id="employeeId" autocomplete="username" placeholder="e.g. TL-001" required></div>
+<div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter password" required></div>
+<button class="full" type="submit">Sign in <span aria-hidden="true">→</span></button><div id="loginMsg" class="msg"></div>
+</form></section>
+<section id="dashboard" class="hidden">
+<div class="panel">
+<div class="top"><div><div class="eyebrow" id="roleLabel">Workspace</div><h1 id="welcome">Dashboard</h1><p id="subWelcome">Your calling workspace</p></div><button class="secondary" id="logoutBtn">Log out</button></div>
+<div id="adminArea" class="hidden">
+<div class="grid"><div class="stat"><small>Total assistants</small><strong id="assistantCount">0</strong></div><div class="stat"><small>Calls today</small><strong>—</strong></div><div class="stat"><small>Pending review</small><strong>—</strong></div></div>
+<div class="actions"><button id="createToggle" class="orange">+ Create assistant account</button><button class="secondary" id="refreshBtn">Refresh list</button></div>
+<div id="createArea" class="section hidden"><h2>Create assistant account</h2><form id="createForm">
+<div class="formrow"><div class="field"><label>Assistant name</label><input id="newName" required maxlength="80"></div><div class="field"><label>Employee ID</label><input id="newId" required maxlength="40"></div></div>
+<div class="field"><label>Temporary password</label><input id="newPassword" type="password" required minlength="8" autocomplete="new-password"></div>
+<button type="submit">Create account</button><div id="createMsg" class="msg"></div></form></div>
+<div class="section"><h2>Assistant accounts</h2><div id="assistantList" class="list"><div class="empty">Loading accounts…</div></div></div>
+</div>
+<div id="assistantArea" class="hidden"><div class="grid"><div class="stat"><small>Today's calls</small><strong>0</strong></div><div class="stat"><small>Successful</small><strong>0</strong></div><div class="stat"><small>Today's earnings</small><strong>₹0</strong></div></div><div class="empty">Your assigned work and call history will appear here once those modules are connected.</div></div>
+<div id="generalMsg" class="msg"></div>
+</div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,options={}){const res=await fetch('/api'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});let data={};try{data=await res.json()}catch{}if(!res.ok)throw new Error(data.error||'Request failed');return data}
+function showDashboard(user){$('loginView').classList.add('hidden');$('dashboard').classList.remove('hidden');$('welcome').textContent='Hello, '+user.name;$('subWelcome').textContent='Employee ID: '+user.employeeId;$('roleLabel').textContent=user.role==='admin'?'Administrator':'Assistant';$('adminArea').classList.toggle('hidden',user.role!=='admin');$('assistantArea').classList.toggle('hidden',user.role!=='assistant');if(user.role==='admin')loadAssistants()}
+async function loadMe(){try{const d=await api('/me');if(d.user)showDashboard(d.user)}catch{}}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginMsg').textContent='Signing in…';try{const d=await api('/login',{method:'POST',body:JSON.stringify({employeeId:$('employeeId').value.trim(),password:$('password').value})});$('loginMsg').textContent='';showDashboard(d.user)}catch(err){$('loginMsg').textContent=err.message}});
+$('logoutBtn').onclick=async()=>{try{await api('/logout',{method:'POST',body:'{}'})}finally{$('dashboard').classList.add('hidden');$('loginView').classList.remove('hidden');$('password').value=''}};
+$('createToggle').onclick=()=>$('createArea').classList.toggle('hidden');$('refreshBtn').onclick=loadAssistants;
+async function loadAssistants(){try{const d=await api('/admin/assistants');$('assistantCount').textContent=d.assistants.length;$('assistantList').innerHTML=d.assistants.length?d.assistants.map(a=>`<div class="person"><div><b>${esc(a.name)}</b><small>${esc(a.employeeId)} · Assistant</small></div><span class="pill">Active</span></div>`).join(''):'<div class="empty">No assistant accounts yet. Create the first one above.</div>'}catch(e){$('assistantList').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}}
+$('createForm').addEventListener('submit',async e=>{e.preventDefault();$('createMsg').textContent='Creating…';try{await api('/admin/assistants',{method:'POST',body:JSON.stringify({name:$('newName').value.trim(),employeeId:$('newId').value.trim(),password:$('newPassword').value})});$('createMsg').style.color='var(--green)';$('createMsg').textContent='Assistant account created.';$('createForm').reset();loadAssistants()}catch(err){$('createMsg').style.color='#bd3c30';$('createMsg').textContent=err.message}});
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+loadMe();
+</script></body></html>
