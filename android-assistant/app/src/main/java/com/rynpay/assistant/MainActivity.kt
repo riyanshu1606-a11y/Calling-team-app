@@ -365,6 +365,8 @@ class MainActivity : Activity() {
         verify.addView(space(12))
         verify.addView(button("Rescan call & recording", false) { detectLatestCallAndRecording(true) })
         verify.addView(space(8))
+        verify.addView(button("Select original recording (no copy)", false) { selectRecording() })
+        verify.addView(space(8))
         verify.addView(button(if (callId.isNotBlank()) "Retry recording upload" else "Submit detected call") { submitDetectedCall() }.apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(50))
         })
@@ -415,6 +417,59 @@ class MainActivity : Activity() {
             val audioOk = ContextCompat.checkSelfPermission(this, audioReadPermission()) == PackageManager.PERMISSION_GRANTED
             showStatus(if (callOk && audioOk) "Call Log and audio access granted. Automatic detection is ready." else "Allow Call Log and Music/Audio access for automatic detection.")
             if (callOk && audioOk) detectLatestCallAndRecording(false)
+        }
+    }
+
+    private fun selectRecording() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, 42)
+        } catch (e: Exception) {
+            showStatus("Could not open Android file picker: " + e.message)
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 42 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            pendingRecording = uri
+            detectedRecordingDuration = readRecordingDuration(uri)
+            if (detectedRecordingDuration <= 0) {
+                pendingRecording = null
+                showStatus("Selected audio is not readable. Choose another recording.")
+                return
+            }
+            showStatus("Original recording selected directly · " + formatDuration(detectedRecordingDuration) + ". No copy needed.")
+            if (::contentPanel.isInitialized && currentTab == "My Work") {
+                runOnUiThread {
+                    contentPanel.removeAllViews()
+                    renderWork()
+                }
+            }
+        } catch (e: Exception) {
+            showStatus("Could not access selected recording: " + e.message)
+        }
+    }
+
+    private fun readRecordingDuration(uri: Uri): Int {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                retriever.setDataSource(descriptor.fileDescriptor)
+                val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                ((ms + 500L) / 1000L).toInt()
+            } ?: 0
+        } finally {
+            retriever.release()
         }
     }
 
@@ -548,19 +603,7 @@ class MainActivity : Activity() {
         val uri = pendingRecording
         if (callId.isBlank() || uri == null) { showStatus("Detected call or matching recording is not ready yet."); return }
         val duration = try {
-            // Read the provider-backed content:// URI through ContentResolver.
-            // This works with MediaStore URIs across Android versions and OEM recorders.
-            contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(descriptor.fileDescriptor)
-                    val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull() ?: 0L
-                    ((ms + 500L) / 1000L).toInt()
-                } finally {
-                    retriever.release()
-                }
-            } ?: 0
+            readRecordingDuration(uri)
         } catch (e: SecurityException) {
             showStatus("Android denied access to this recording. Allow Music and audio permission, then rescan.")
             return
