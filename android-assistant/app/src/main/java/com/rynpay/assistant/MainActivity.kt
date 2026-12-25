@@ -49,8 +49,8 @@ class MainActivity : Activity() {
         status = TextView(this).apply { text = "Sign in with your Employee ID"; setPadding(0,24,0,20) }
         root.addView(status)
         loginPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        employee = EditText(this).apply { hint = "Employee ID"; singleLine = true }
-        password = EditText(this).apply { hint = "Password"; singleLine = true; inputType = 129 }
+        employee = EditText(this).apply { hint = "Employee ID"; setSingleLine(true) }
+        password = EditText(this).apply { hint = "Password"; setSingleLine(true); inputType = 129 }
         loginPanel.addView(employee); loginPanel.addView(password)
         loginPanel.addView(button("LOGIN") { login() })
         root.addView(loginPanel)
