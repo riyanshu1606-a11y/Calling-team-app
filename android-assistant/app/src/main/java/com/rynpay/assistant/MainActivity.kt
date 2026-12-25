@@ -372,7 +372,6 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(50))
         })
         contentPanel.addView(verify)
-        if (detectedCall == null || pendingRecording == null) detectLatestCallAndRecording(false)
     }
 
     private fun getNextNumber(numberView: TextView? = null) {
@@ -402,8 +401,7 @@ class MainActivity : Activity() {
         showStatus("Dialer opened. Return after the call ends; detection runs automatically.")
     }
 
-    private fun audioReadPermission(): String =
-        if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_AUDIO" else Manifest.permission.READ_EXTERNAL_STORAGE
+    private fun audioReadPermission(): String = Manifest.permission.READ_EXTERNAL_STORAGE
 
     private fun requestDetectionPermissions() {
         val wanted = listOf(Manifest.permission.READ_CALL_LOG, audioReadPermission())
@@ -452,7 +450,10 @@ class MainActivity : Activity() {
         } else if (showFeedback) {
             showStatus("Call detected, but no matching audio file is visible. Ensure call recording is enabled and audio permission is allowed.")
         }
-        if (::contentPanel.isInitialized && currentTab == "My Work") runOnUiThread { showTab("My Work") }
+        if (::contentPanel.isInitialized && currentTab == "My Work") runOnUiThread {
+            contentPanel.removeAllViews()
+            renderWork()
+        }
     }
 
     private fun findMatchingCall(): DetectedCall? {
