@@ -63,7 +63,7 @@ app.patch('/admin/assistants/:id',auth,admin,async(req,res)=>{try{const active=!
 async function getRate(seconds){const rules=await db(supabase.from('rate_rules').select('*').order('min_seconds'));return rules.find(r=>seconds>=r.min_seconds&&(r.max_seconds==null||seconds<=r.max_seconds))?.amount??0;}
 
 app.get('/admin/numbers',auth,admin,async(req,res)=>{try{
- const rows=await db(supabase.from('call_number_pool').select('id,phone_number,status,assigned_assistant_id,last_assistant_id,attempt_count,created_at,assigned_at,completed_at,users:assigned_assistant_id(name,employee_id)').order('created_at',{ascending:true}).limit(5000));
+ const rows=await db(supabase.from('call_number_pool').select('id,phone_number,status,assigned_assistant_id,last_assistant_id,attempt_count,created_at,assigned_at,completed_at,users:users!call_number_pool_assigned_assistant_id_fkey(name,employee_id)').order('created_at',{ascending:true}).limit(5000));
  const summary=rows.reduce((a,n)=>(a[n.status]=(a[n.status]||0)+1,a),{pending:0,assigned:0,completed:0,do_not_call:0});
  res.json({numbers:rows,summary});
 }catch(e){res.status(500).json({error:e.message});}});
