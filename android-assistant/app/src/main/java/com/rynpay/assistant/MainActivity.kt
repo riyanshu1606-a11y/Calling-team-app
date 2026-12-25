@@ -230,6 +230,7 @@ class MainActivity : Activity() {
                     showTab("Overview")
                 }
                 requestDetectionPermissions()
+                detectLatestCallAndRecording(false)
             } catch (e: Exception) { showStatus("Login response error: " + e.message) }
         }
     }
@@ -547,7 +548,7 @@ class MainActivity : Activity() {
 
     private fun uploadRecording() {
         val uri = pendingRecording
-        if (callId.isBlank() || uri == null) { showStatus("Save a call and select its recording first."); return }
+        if (callId.isBlank() || uri == null) { showStatus("Detected call or matching recording is not ready yet."); return }
         val duration = try {
             val retriever = MediaMetadataRetriever()
             retriever.setDataSource(this, uri)
