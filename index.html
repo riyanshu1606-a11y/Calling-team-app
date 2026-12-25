@@ -79,8 +79,8 @@ $('showCalls').onclick=()=>{showSection('workArea');loadCalls()};
 $('showReports').onclick=()=>{showSection('reportsArea');loadReports()};
 $('showRates').onclick=()=>{showSection('ratesArea');loadRates()};
 $('showReview').onclick=async()=>{showSection('reviewArea');try{const d=await api('/admin/recordings');$('reviewList').innerHTML=d.recordings.length?d.recordings.map(r=>'<div class="person"><div><b>'+esc(r.phone_number)+'</b><small>'+esc(r.users?.name||'Assistant')+' · '+esc(r.duration_seconds+' sec · ₹'+r.base_amount)+'</small></div><div><button data-approve="'+esc(r.id)+'">Approve</button> <button class="orange" data-reject="'+esc(r.id)+'">Reject</button></div></div>').join(''):'<div class="empty">No recordings awaiting review.</div>';document.querySelectorAll('[data-approve]').forEach(x=>x.onclick=async()=>{await api('/admin/recordings/'+x.dataset.approve+'/approve',{method:'POST',body:'{}'});$('showReview').click()});document.querySelectorAll('[data-reject]').forEach(x=>x.onclick=async()=>{await api('/admin/recordings/'+x.dataset.reject+'/reject',{method:'POST',body:JSON.stringify({reason:'Rejected by admin'})});$('showReview').click()})}catch(e){$('reviewList').textContent=e.message}};
-$('assistantShowCalls').onclick=()=>{showSection('workArea');loadCalls()};
-$('assistantShowReports').onclick=()=>{showSection('reportsArea');loadReports()};
+// Removed invalid listeners for elements not present in the HTML.
+// Removed invalid listeners for elements not present in the HTML.
 
 
 $('showNumbers').onclick=()=>{showSection('numberPoolArea');loadNumberPool()};
