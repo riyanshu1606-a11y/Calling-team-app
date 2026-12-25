@@ -27,7 +27,7 @@ button{border:0;border-radius:12px;background:var(--green);color:white;padding:1
 <div class="top"><div><div class="eyebrow" id="roleLabel">Workspace</div><h1 id="welcome">Dashboard</h1><p id="subWelcome">Your calling workspace</p></div><button class="secondary" id="logoutBtn">Log out</button></div>
 <div id="adminArea" class="hidden">
 <div class="grid"><div class="stat"><small>Total assistants</small><strong id="assistantCount">0</strong></div><div class="stat"><small>Calls today</small><strong>—</strong></div><div class="stat"><small>Pending review</small><strong>—</strong></div></div>
-<div class="actions"><button id="createToggle" class="orange">+ Create assistant account</button><button class="secondary" id="refreshBtn">Refresh list</button></div>
+<div class="actions"><button id="createToggle" class="orange">+ Create assistant account</button><button class="secondary" id="refreshBtn">Refresh list</button><button class="secondary" id="showCalls">Call records</button><button class="secondary" id="showReports">Reports</button><button class="secondary" id="showRates">Rate rules</button><button class="secondary" id="showReview">Recording review</button></div>
 <div id="createArea" class="section hidden"><h2>Create assistant account</h2><form id="createForm">
 <div class="formrow"><div class="field"><label>Assistant name</label><input id="newName" required maxlength="80"></div><div class="field"><label>Employee ID</label><input id="newId" required maxlength="40"></div></div>
 <div class="field"><label>Temporary password</label><input id="newPassword" type="password" required minlength="8" autocomplete="new-password"></div>
@@ -49,7 +49,7 @@ button{border:0;border-radius:12px;background:var(--green);color:white;padding:1
 <script>
 const $=id=>document.getElementById(id);
 async function api(path,options={}){const res=await fetch('/express'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});let data={};try{data=await res.json()}catch{}if(!res.ok)throw new Error(data.error||'Request failed');return data}
-function showDashboard(user){$('loginView').classList.add('hidden');$('dashboard').classList.remove('hidden');$('welcome').textContent='Hello, '+user.name;$('subWelcome').textContent='Employee ID: '+user.employeeId;$('roleLabel').textContent=user.role==='admin'?'Administrator':'Assistant';$('adminArea').classList.toggle('hidden',user.role!=='admin');$('assistantArea').classList.toggle('hidden',user.role!=='assistant');if(user.role==='admin')loadAssistants()}
+function showDashboard(user){$('loginView').classList.add('hidden');$('dashboard').classList.remove('hidden');$('welcome').textContent='Hello, '+user.name;$('subWelcome').textContent='Employee ID: '+user.employeeId;$('roleLabel').textContent=user.role==='admin'?'Administrator':'Assistant';$('adminArea').classList.toggle('hidden',user.role!=='admin');$('assistantArea').classList.toggle('hidden',user.role!=='assistant');if(user.role==='admin'){loadAssistants();loadCalls();loadReports()}else{loadCalls();loadReports()}}
 async function loadMe(){try{const d=await api('/me');if(d.user)showDashboard(d.user)}catch{}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginMsg').textContent='Signing in…';try{const d=await api('/login',{method:'POST',body:JSON.stringify({employeeId:$('employeeId').value.trim(),password:$('password').value})});$('loginMsg').textContent='';showDashboard(d.user)}catch(err){$('loginMsg').textContent=err.message}});
 $('logoutBtn').onclick=async()=>{try{await api('/logout',{method:'POST',body:'{}'})}finally{$('dashboard').classList.add('hidden');$('loginView').classList.remove('hidden');$('password').value=''}};
@@ -65,6 +65,15 @@ $('callForm').addEventListener('submit',async e=>{e.preventDefault();try{const d
 $('refreshCalls').onclick=()=>{loadCalls();loadReports()};
 $('uploadRecording').onclick=async()=>{const file=$('recordFile').files[0],callId=$('recordCall').value;if(!file||!callId){$('uploadMsg').textContent='Select a call and audio file.';return}try{const signed=await api('/recordings/upload-url',{method:'POST',body:JSON.stringify({callId,extension:file.name.split('.').pop()})});const put=await fetch(signed.signedUrl,{method:'PUT',headers:{'content-type':file.type||'audio/m4a'},body:file});if(!put.ok)throw Error('Storage upload failed');await api('/recordings/confirm',{method:'POST',body:JSON.stringify({callId})});$('uploadMsg').textContent='Recording uploaded for admin review.';loadCalls();}catch(e){$('uploadMsg').textContent=e.message}};
 $('saveRates').onclick=async()=>{try{const rates=[...document.querySelectorAll('[data-rate]')].map(x=>({id:x.dataset.rate,amount:Number(x.value)}));await api('/admin/rates',{method:'PUT',body:JSON.stringify({rates})});$('ratesMsg').textContent='Rates saved.'}catch(e){$('ratesMsg').textContent=e.message}};
+
+
+function showSection(id){['workArea','reportsArea','ratesArea','reviewArea'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden');}
+$('showCalls').onclick=()=>{showSection('workArea');loadCalls()};
+$('showReports').onclick=()=>{showSection('reportsArea');loadReports()};
+$('showRates').onclick=()=>{showSection('ratesArea');loadRates()};
+$('showReview').onclick=async()=>{showSection('reviewArea');try{const d=await api('/admin/recordings');$('reviewList').innerHTML=d.recordings.length?d.recordings.map(r=>'<div class="person"><div><b>'+esc(r.phone_number)+'</b><small>'+esc(r.users?.name||'Assistant')+' · '+esc(r.duration_seconds+' sec · ₹'+r.base_amount)+'</small></div><div><button data-approve="'+esc(r.id)+'">Approve</button> <button class="orange" data-reject="'+esc(r.id)+'">Reject</button></div></div>').join(''):'<div class="empty">No recordings awaiting review.</div>';document.querySelectorAll('[data-approve]').forEach(x=>x.onclick=async()=>{await api('/admin/recordings/'+x.dataset.approve+'/approve',{method:'POST',body:'{}'});$('showReview').click()});document.querySelectorAll('[data-reject]').forEach(x=>x.onclick=async()=>{await api('/admin/recordings/'+x.dataset.reject+'/reject',{method:'POST',body:JSON.stringify({reason:'Rejected by admin'})});$('showReview').click()})}catch(e){$('reviewList').textContent=e.message}};
+$('assistantShowCalls').onclick=()=>{showSection('workArea');loadCalls()};
+$('assistantShowReports').onclick=()=>{showSection('reportsArea');loadReports()};
 
 loadMe();
 </script></body></html>
