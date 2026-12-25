@@ -568,14 +568,20 @@ class MainActivity : Activity() {
                     override fun onResponse(call: Call, response: Response) {
                         response.close()
                         if (!response.isSuccessful) { showStatus("Storage upload failed: " + response.code); return }
-                        post("/recordings/confirm", JSONObject().put("callId", callId).put("recordingDurationSeconds", duration)) {
+                        post("/recordings/confirm", JSONObject().put("callId", callId).put("recordingDurationSeconds", duration)) { confirmRaw ->
+                            val telegram = try { JSONObject(confirmRaw).optJSONObject("telegram") } catch (_: Exception) { null }
                             pendingRecording = null
                             callId = ""
                             detectedCall = null
                             detectedRecordingDuration = 0
                             detectedDuration = 0
                             dialStartedAt = 0L
-                            showStatus("Recording uploaded. The system compared both detected durations and calculated points.")
+                            if (telegram?.optBoolean("ok") == true) {
+                                showStatus("Recording uploaded, verified and sent to the Telegram bot successfully.")
+                            } else {
+                                val reason = telegram?.optString("error") ?: "Telegram delivery status unavailable"
+                                showStatus("Recording uploaded and verified, but Telegram delivery failed: " + reason)
+                            }
                             runOnUiThread { if (currentTab == "History") showTab("History") }
                         }
                     }
